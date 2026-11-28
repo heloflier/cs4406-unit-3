@@ -8,6 +8,9 @@ const palette = {
   student: 0x6c8fb5,
   tower: 0xd9b44a,
   clock: 0xf4f1e8,
+  pad: 0x4a4f57,
+  pole: 0xe8833a,
+  windsock: 0xf26b21,
 };
 // ----------------------------------------------------------------------------
 // 1. Renderer: draws the scene into a <canvas> inside #app
@@ -62,13 +65,53 @@ addBuilding(22, 6, 13, 24, 4, palette.student); // Student Center
 
 // 5b. Landmark: a clock tower, plus a marker point we will track through the pipeline
 addBuilding(5, 30, 5, 0, -34, palette.tower); // Clock tower
-const LANDMARK = new THREE.Vector3(0, 23, -31); // the clock face, in WORLD coordinates
+const LANDMARK = new THREE.Vector3(0, 23, -31.45); // centre of the clock face, 0.05 in front of the wall
 const clockFace = new THREE.Mesh(
-  new THREE.SphereGeometry(2, 24, 16),
+  new THREE.CircleGeometry(2.5, 32), // a flat disc, facing +z like the tower's front wall
   new THREE.MeshLambertMaterial({ color: palette.clock })
 );
 clockFace.position.copy(LANDMARK);
 scene.add(clockFace);
+
+// 5c. Heliport: a pad plus two rows of IDENTICAL approach-light poles leading to it
+const pad = new THREE.Mesh(
+  new THREE.CircleGeometry(6, 48).rotateX(-Math.PI / 2), // a disc lying flat
+  new THREE.MeshLambertMaterial({ color: palette.pad })
+);
+pad.position.set(0, 0.05, 8); // lifted a hair so it doesn't fight with the ground
+scene.add(pad);
+
+const poleGeo = new THREE.CylinderGeometry(0.25, 0.25, 3, 12);
+const poleMat = new THREE.MeshLambertMaterial({ color: palette.pole });
+const LANE = 10;       // sideways distance from the centerline; the pad radius is 6, so rows sit well clear
+const FIRST_POLE = 22; // the pad's edge is at z = 14, so the first pole is 8 units beyond it
+for (let z = FIRST_POLE; z <= 34; z += 3) {
+  for (const x of [-LANE, LANE]) {
+    const pole = new THREE.Mesh(poleGeo, poleMat);
+    pole.position.set(x, 1.5, z); // cylinders are centred, so lift by half the height
+    scene.add(pole);
+  }
+}
+
+// 5d. Windsock: its own mast beside the pad, so the approach lights stay identical
+const WIND_YAW = Math.PI / 4; // the direction the wind blows TOWARD (turn about the vertical axis)
+
+const windsockMast = new THREE.Mesh(
+  new THREE.CylinderGeometry(0.15, 0.15, 7, 10),
+  new THREE.MeshLambertMaterial({ color: palette.pole })
+);
+windsockMast.position.set(9, 3.5, 12);
+scene.add(windsockMast);
+
+const windsock = new THREE.Mesh(
+  // wide end 0.9, narrow end 0.35, open at both ends; laid on its side along +x,
+  // shifted so the wide end sits at the mast and the narrow end points downwind
+  new THREE.CylinderGeometry(0.35, 0.9, 4, 16, 1, true).rotateZ(-Math.PI / 2).translate(2, 0, 0),
+  new THREE.MeshLambertMaterial({ color: palette.windsock, side: THREE.DoubleSide }) // see inside the tube
+);
+windsock.position.set(9, 6.6, 12); // near the top of the mast
+windsock.rotation.y = WIND_YAW;
+scene.add(windsock);
 
 // ----------------------------------------------------------------------------
 // 6. Camera pose: WHERE we stand (x, y, z) and WHERE we look (yaw, pitch)
@@ -77,6 +120,14 @@ scene.add(clockFace);
 const state = { x: 0, y: 3, z: 38, yaw: 0, pitch: 0 }; // angles in radians
 const camera = new THREE.PerspectiveCamera(60, window.innerWidth / window.innerHeight, 0.1, 200);
 camera.up.set(0, 1, 0); // "up" is world +y, so the horizon stays level (no roll)
+// Second camera: same pose, different projection (a box instead of a pyramid)
+const ORTHO_SIZE = 20; // half the visible height, in world units
+const orthoCamera = new THREE.OrthographicCamera(
+  -ORTHO_SIZE * camera.aspect, ORTHO_SIZE * camera.aspect, ORTHO_SIZE, -ORTHO_SIZE, 0.1, 200
+);
+orthoCamera.up.set(0, 1, 0);
+const cameras = [camera, orthoCamera];
+let usePerspective = true; // press P to toggle
 
 const dir = new THREE.Vector3();    // the viewing direction, rebuilt every frame
 const target = new THREE.Vector3(); // the point we aim at: position + direction
@@ -86,14 +137,16 @@ const target = new THREE.Vector3(); // the point we aim at: position + direction
 // ----------------------------------------------------------------------------
 
 const keys = new Set();
-window.addEventListener("keydown", (e) => keys.add(e.code));
+window.addEventListener("keydown", (e) => {
+  keys.add(e.code);
+  if (e.code === "KeyP" && !e.repeat) usePerspective = !usePerspective;
+});
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
 const SPEED = 12; // world units per second
 let last = performance.now();
 
 function update(dt) {
-  // Forward and right on the ground, rotated by yaw (so W goes where you look)
   const fx = -Math.sin(state.yaw), fz = -Math.cos(state.yaw);
   const rx = Math.cos(state.yaw),  rz = -Math.sin(state.yaw);
 
@@ -104,13 +157,14 @@ function update(dt) {
   state.x = THREE.MathUtils.clamp(state.x, -100, 100);
   state.z = THREE.MathUtils.clamp(state.z, -100, 100);
 
-  camera.position.set(state.x, state.y, state.z);
-
-  // Viewing direction from the two angles (spherical coordinates)
   const cp = Math.cos(state.pitch);
   dir.set(-Math.sin(state.yaw) * cp, Math.sin(state.pitch), -Math.cos(state.yaw) * cp);
-  target.copy(camera.position).add(dir);
-  camera.lookAt(target); // builds the camera's rotation from eye, target and up
+  target.set(state.x, state.y, state.z).add(dir);
+
+  for (const cam of cameras) { // identical pose for both projections
+    cam.position.set(state.x, state.y, state.z);
+    cam.lookAt(target);
+  }
 }
 
 // HUD: show the camera pose and the landmark's position in two coordinate systems
@@ -125,7 +179,7 @@ function updateHud() {
 
   // Is the point inside the viewing pyramid? Compare against the half-height/width at its depth.
   const depth = -inCam.z; // the camera looks down -z, so "ahead" is negative z
-  const halfH = depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
+  const halfH = usePerspective ? depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : ORTHO_SIZE;
   const halfW = halfH * camera.aspect;
   const visible =
     depth > camera.near && depth < camera.far &&
@@ -133,6 +187,7 @@ function updateHud() {
 
   hud.textContent = [
     "CAMERA (world space)",
+    `  projection ${usePerspective ? "perspective" : "orthographic"} (P)`,
     `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
@@ -152,10 +207,9 @@ function animate(now) {
   const dt = (now - last) / 1000; // seconds since last frame
   last = now;
   update(dt);
-    update(dt);
+  update(dt);
   updateHud();
-  renderer.render(scene, camera);
-  requestAnimationFrame(animate);
+  renderer.render(scene, usePerspective ? camera : orthoCamera);  requestAnimationFrame(animate);
 }
 requestAnimationFrame(animate);
 
@@ -163,6 +217,9 @@ window.addEventListener("resize", () => {
   renderer.setSize(window.innerWidth, window.innerHeight);
   camera.aspect = window.innerWidth / window.innerHeight;
   camera.updateProjectionMatrix();
+  orthoCamera.left = -ORTHO_SIZE * camera.aspect;
+  orthoCamera.right = ORTHO_SIZE * camera.aspect;
+  orthoCamera.updateProjectionMatrix();
 });
 
 // Drag-to-look: dragging the mouse changes yaw (left/right) and pitch (up/down)
