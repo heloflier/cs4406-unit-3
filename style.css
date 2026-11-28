@@ -7,3 +7,8 @@ html, body { margin: 0; height: 100%; overflow: hidden; }
   background: rgba(0, 0, 0, 0.6); color: #fff; font: 12px/1.4 monospace;
   border-radius: 4px; pointer-events: none;
 }
+
+#marker {
+  position: fixed; width: 14px; height: 14px; margin: -7px 0 0 -7px;
+  border: 2px solid #ff2d55; border-radius: 50%; pointer-events: none; display: none;
+}

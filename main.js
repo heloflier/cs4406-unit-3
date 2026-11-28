@@ -197,6 +197,10 @@ const hud = document.getElementById("hud");
 const inCam = new THREE.Vector3(); // the landmark expressed in CAMERA coordinates
 const n = (v) => v.toFixed(1).padStart(6);
 const wrapDeg = (rad) => ((THREE.MathUtils.radToDeg(rad) % 360) + 360) % 360;
+const ndc = new THREE.Vector3(); // the landmark in normalized device coordinates (-1..1)
+const marker = document.createElement("div"); // a ring drawn where our math says the landmark is
+marker.id = "marker";
+document.body.appendChild(marker);
 
 // Measure how wide each column looks on screen, using whichever camera is active
 const edgeL = new THREE.Vector3(), edgeR = new THREE.Vector3();
@@ -231,12 +235,21 @@ function updateHud() {
     depth > nearLimit && depth < farLimit &&
     Math.abs(inCam.x) <= halfW && Math.abs(inCam.y) <= halfH;
 
+  // Viewport mapping: world -> camera -> clip -> NDC (-1..1) -> pixels
+  ndc.copy(LANDMARK).project(cam); // view matrix, then projection matrix, then divide by w
+  const W = window.innerWidth, H = window.innerHeight;
+  const px = (ndc.x * 0.5 + 0.5) * W;       // -1..1 becomes 0..width
+  const py = (1 - (ndc.y * 0.5 + 0.5)) * H; // -1..1 becomes height..0 (screen y points DOWN)
+  marker.style.display = visible ? "block" : "none";
+  marker.style.left = `${px}px`;
+  marker.style.top = `${py}px`;
+
   hud.textContent = [
     "CAMERA (world space)",
     `  projection ${usePerspective ? "perspective" : "orthographic"} (P)`,
     `  lens       ${usePerspective ? `FOV ${camera.fov.toFixed(0)}°` : `zoom ${orthoCamera.zoom.toFixed(2)}x`} (Z/X)`,
-    `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  clip planes near ${cam.near.toFixed(1)}  far ${cam.far.toFixed(0)}${usePerspective ? " (1/2, 3/4)" : ""}`,
+    `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
     "CLOCK FACE (landmark)",
@@ -244,6 +257,13 @@ function updateHud() {
     `  camera    x${n(inCam.x)} y${n(inCam.y)} z${n(inCam.z)}`,
     "            (x right, y up, -z ahead)",
     `  in view   ${visible ? "YES" : "NO"}`,
+    "VIEWPORT MAPPING (clock face)",
+    visible
+      ? `  NDC       x${ndc.x.toFixed(2).padStart(6)} y${ndc.y.toFixed(2).padStart(6)} z${ndc.z.toFixed(2).padStart(6)}`
+      : "  NDC       not in view",
+    visible
+      ? `  pixels    x${px.toFixed(0).padStart(5)} y${py.toFixed(0).padStart(5)}  (window ${W}x${H})`
+      : "  pixels    not in view",
     "COLUMN WIDTHS (right row)",
     ...columnReport(cam),
   ].join("\n");
