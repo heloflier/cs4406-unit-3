@@ -131,6 +131,32 @@ const orthoCamera = new THREE.OrthographicCamera(
 orthoCamera.up.set(0, 1, 0);
 const cameras = [camera, orthoCamera];
 let usePerspective = true; // press P to toggle
+// Minimap: a top-down orthographic camera, drawn into a small second viewport
+const MAP_SIZE = 220, MAP_MARGIN = 12; // pixels
+const MAP_HALF = 60; // the minimap shows 120 x 120 world units
+const mapCamera = new THREE.OrthographicCamera(-MAP_HALF, MAP_HALF, MAP_HALF, -MAP_HALF, 0.1, 300);
+mapCamera.position.set(0, 150, 0);
+mapCamera.up.set(0, 0, -1); // so "north" (-z) points up on the map
+mapCamera.lookAt(0, 0, 0);
+mapCamera.layers.enable(1); // the minimap can also see layer 1
+
+// The main camera's frustum, drawn as lines. Layer 1 keeps it out of the main view.
+const frustumHelper = new THREE.CameraHelper(camera);
+frustumHelper.layers.set(1);
+scene.add(frustumHelper);
+
+const mapFrame = document.createElement("div"); // the border from style.css
+mapFrame.id = "mapframe";
+document.body.appendChild(mapFrame);
+
+let trisDrawn = 0; // triangles the main view actually drew last frame
+let trisTotal = 0; // triangles in the whole scene
+scene.traverse((o) => {
+  if (o.isMesh) {
+    const g = o.geometry;
+    trisTotal += (g.index ? g.index.count : g.attributes.position.count) / 3;
+  }
+});
 
 const dir = new THREE.Vector3();    // the viewing direction, rebuilt every frame
 const target = new THREE.Vector3(); // the point we aim at: position + direction
@@ -266,6 +292,8 @@ function updateHud() {
       : "  pixels    not in view",
     "COLUMN WIDTHS (right row)",
     ...columnReport(cam),
+        "RENDER LOAD (main view)",
+    `  triangles ${trisDrawn} drawn of ${trisTotal}`
   ].join("\n");
 }
 
@@ -278,8 +306,26 @@ function animate(now) {
   last = now;
   update(dt);
   updateHud();
-  renderer.render(scene, usePerspective ? camera : orthoCamera);  requestAnimationFrame(animate);
+  camera.updateMatrixWorld(); // keep the frustum lines current even while the ortho view is active
+  frustumHelper.update();
+
+  const W = window.innerWidth, H = window.innerHeight;
+
+  // Main view: the whole window
+  renderer.render(scene, usePerspective ? camera : orthoCamera);
+  trisDrawn = renderer.info.render.triangles; // frustum culling has already skipped what is out of view
+
+  // Minimap: a second, smaller viewport in the bottom-right corner
+  renderer.setScissorTest(true); // only touch pixels inside the rectangle
+  renderer.setViewport(W - MAP_SIZE - MAP_MARGIN, MAP_MARGIN, MAP_SIZE, MAP_SIZE); // origin is the bottom-left corner
+  renderer.setScissor(W - MAP_SIZE - MAP_MARGIN, MAP_MARGIN, MAP_SIZE, MAP_SIZE);
+  renderer.render(scene, mapCamera);
+  renderer.setScissorTest(false);
+  renderer.setViewport(0, 0, W, H);
+
+  requestAnimationFrame(animate);
 }
+
 requestAnimationFrame(animate);
 
 window.addEventListener("resize", () => {
