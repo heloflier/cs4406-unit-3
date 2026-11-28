@@ -158,6 +158,30 @@ scene.traverse((o) => {
   }
 });
 
+// Depth view: paint each pixel by its distance from the camera instead of its color
+let depthView = false; // press V to toggle
+const depthMaterial = new THREE.ShaderMaterial({
+  uniforms: { uNear: { value: 0.1 }, uFar: { value: 200 } },
+  vertexShader: `
+    varying float vDepth;
+    void main() {
+      vec4 viewPos = modelViewMatrix * vec4(position, 1.0); // the vertex in camera space
+      vDepth = -viewPos.z;                                   // distance ahead of the camera
+      gl_Position = projectionMatrix * viewPos;
+    }`,
+  fragmentShader: `
+    uniform float uNear;
+    uniform float uFar;
+    varying float vDepth;
+    void main() {
+      float d = clamp((vDepth - uNear) / (uFar - uNear), 0.0, 1.0); // 0 at near, 1 at far
+      gl_FragColor = vec4(vec3(1.0 - sqrt(d)), 1.0);                // white = near, black = far
+    }`,
+  side: THREE.DoubleSide, // so the open windsock tube doesn't get holes
+});
+const skyBackground = scene.background;
+const depthBackground = new THREE.Color(0x000000); // black = infinitely far
+
 const dir = new THREE.Vector3();    // the viewing direction, rebuilt every frame
 const target = new THREE.Vector3(); // the point we aim at: position + direction
 
@@ -168,7 +192,9 @@ const target = new THREE.Vector3(); // the point we aim at: position + direction
 const keys = new Set();
 window.addEventListener("keydown", (e) => {
   keys.add(e.code);
-  if (e.code === "KeyP" && !e.repeat) usePerspective = !usePerspective;
+  if (e.repeat) return;
+  if (e.code === "KeyP") usePerspective = !usePerspective;
+  if (e.code === "KeyV") depthView = !depthView;
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
@@ -270,11 +296,16 @@ function updateHud() {
   marker.style.left = `${px}px`;
   marker.style.top = `${py}px`;
 
+  // Depth values: how far along near-to-far the point really is, versus what the depth buffer stores
+  const linear = (depth - nearLimit) / (farLimit - nearLimit);
+  const stored = ndc.z * 0.5 + 0.5; // NDC z (-1..1) becomes the 0..1 value the depth buffer holds
+
   hud.textContent = [
     "CAMERA (world space)",
     `  projection ${usePerspective ? "perspective" : "orthographic"} (P)`,
     `  lens       ${usePerspective ? `FOV ${camera.fov.toFixed(0)}°` : `zoom ${orthoCamera.zoom.toFixed(2)}x`} (Z/X)`,
     `  clip planes near ${cam.near.toFixed(1)}  far ${cam.far.toFixed(0)}${usePerspective ? " (1/2, 3/4)" : ""}`,
+    `  view       ${depthView ? "depth (white near, black far)" : "colors"} (V)`,
     `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
@@ -290,10 +321,17 @@ function updateHud() {
     visible
       ? `  pixels    x${px.toFixed(0).padStart(5)} y${py.toFixed(0).padStart(5)}  (window ${W}x${H})`
       : "  pixels    not in view",
+    "DEPTH VALUES (clock face)",
+    ...(visible
+      ? [
+          `  linear  (0 near, 1 far)  ${linear.toFixed(3)}`,
+          `  stored in depth buffer   ${stored.toFixed(4)}`,
+        ]
+      : ["  not in view"]),
     "COLUMN WIDTHS (right row)",
     ...columnReport(cam),
-        "RENDER LOAD (main view)",
-    `  triangles ${trisDrawn} drawn of ${trisTotal}`
+    "RENDER LOAD (main view)",
+    `  triangles ${trisDrawn} drawn of ${trisTotal}`,
   ].join("\n");
 }
 
@@ -310,9 +348,18 @@ function animate(now) {
   frustumHelper.update();
 
   const W = window.innerWidth, H = window.innerHeight;
+  const cam = usePerspective ? camera : orthoCamera;
 
-  // Main view: the whole window
-  renderer.render(scene, usePerspective ? camera : orthoCamera);
+  // Main view: the whole window, in colors or in the depth view
+  if (depthView) {
+    depthMaterial.uniforms.uNear.value = Math.max(cam.near, 0);
+    depthMaterial.uniforms.uFar.value = cam.far;
+  }
+  scene.background = depthView ? depthBackground : skyBackground;
+  scene.overrideMaterial = depthView ? depthMaterial : null;
+  renderer.render(scene, cam);
+  scene.overrideMaterial = null; // the minimap always draws in normal colors
+  scene.background = skyBackground;
   trisDrawn = renderer.info.render.triangles; // frustum culling has already skipped what is out of view
 
   // Minimap: a second, smaller viewport in the bottom-right corner
