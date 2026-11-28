@@ -160,6 +160,18 @@ function update(dt) {
   state.x = THREE.MathUtils.clamp(state.x, -100, 100);
   state.z = THREE.MathUtils.clamp(state.z, -100, 100);
 
+    // Lens: X widens / zooms out, Z narrows / zooms in (held keys, per second)
+  const lens = (keys.has("KeyX") ? 1 : 0) - (keys.has("KeyZ") ? 1 : 0);
+  if (lens !== 0) {
+    if (usePerspective) {
+      camera.fov = THREE.MathUtils.clamp(camera.fov + lens * 40 * dt, 20, 110); // degrees
+      camera.updateProjectionMatrix(); // the projection matrix must be rebuilt after changing fov
+    } else {
+      orthoCamera.zoom = THREE.MathUtils.clamp(orthoCamera.zoom * Math.exp(-lens * dt), 0.3, 4);
+      orthoCamera.updateProjectionMatrix();
+    }
+  }
+
   const cp = Math.cos(state.pitch);
   dir.set(-Math.sin(state.yaw) * cp, Math.sin(state.pitch), -Math.cos(state.yaw) * cp);
   target.set(state.x, state.y, state.z).add(dir);
@@ -201,7 +213,7 @@ function updateHud() {
   inCam.copy(LANDMARK).applyMatrix4(cam.matrixWorldInverse); // world -> camera
 
   const depth = -inCam.z; // the camera looks down -z, so "ahead" is negative z
-  const halfH = usePerspective ? depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : ORTHO_SIZE;
+  const halfH = usePerspective ? depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : ORTHO_SIZE / orthoCamera.zoom;
   const halfW = halfH * camera.aspect;
   const nearLimit = usePerspective ? camera.near : orthoCamera.near;
   const farLimit  = usePerspective ? camera.far  : orthoCamera.far;
@@ -212,6 +224,7 @@ function updateHud() {
   hud.textContent = [
     "CAMERA (world space)",
     `  projection ${usePerspective ? "perspective" : "orthographic"} (P)`,
+    `  lens       ${usePerspective ? `FOV ${camera.fov.toFixed(0)}°` : `zoom ${orthoCamera.zoom.toFixed(2)}x`} (Z/X)`,
     `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
