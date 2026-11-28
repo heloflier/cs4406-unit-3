@@ -83,15 +83,18 @@ scene.add(pad);
 
 const poleGeo = new THREE.CylinderGeometry(0.25, 0.25, 3, 12);
 const poleMat = new THREE.MeshLambertMaterial({ color: palette.pole });
+const columns = []; // kept in a list so we can measure them later
 const LANE = 10;       // sideways distance from the centerline; the pad radius is 6, so rows sit well clear
-const FIRST_POLE = 22; // the pad's edge is at z = 14, so the first pole is 8 units beyond it
+const FIRST_POLE = 22; // the pad's edge is at z = 14, so the first column is 8 units beyond it
 for (let z = FIRST_POLE; z <= 34; z += 3) {
   for (const x of [-LANE, LANE]) {
     const pole = new THREE.Mesh(poleGeo, poleMat);
     pole.position.set(x, 1.5, z); // cylinders are centred, so lift by half the height
     scene.add(pole);
+    columns.push(pole);
   }
 }
+const rightRow = columns.filter((c) => c.position.x > 0); // the row we report on
 
 // 5d. Windsock: its own mast beside the pad, so the approach lights stay identical
 const WIND_YAW = Math.PI / 4; // the direction the wind blows TOWARD (turn about the vertical axis)
@@ -173,11 +176,30 @@ const inCam = new THREE.Vector3(); // the landmark expressed in CAMERA coordinat
 const n = (v) => v.toFixed(1).padStart(6);
 const wrapDeg = (rad) => ((THREE.MathUtils.radToDeg(rad) % 360) + 360) % 360;
 
-function updateHud() {
-  camera.updateMatrixWorld(); // refreshes camera.matrixWorldInverse (the view matrix)
-  inCam.copy(LANDMARK).applyMatrix4(camera.matrixWorldInverse); // world -> camera
+// Measure how wide each column looks on screen, using whichever camera is active
+const edgeL = new THREE.Vector3(), edgeR = new THREE.Vector3();
+const camRight = new THREE.Vector3(), inCamPole = new THREE.Vector3();
+const COLUMN_RADIUS = 0.25; // the cylinder radius, so a column is 0.5 units wide
 
-  // Is the point inside the viewing pyramid? Compare against the half-height/width at its depth.
+function columnReport(cam) {
+  camRight.setFromMatrixColumn(cam.matrixWorld, 0); // the camera's own "right", in world space
+  return rightRow.map((c) => {
+    const z = c.position.z.toFixed(0).padStart(3);
+    const depth = -inCamPole.copy(c.position).applyMatrix4(cam.matrixWorldInverse).z;
+    if (depth <= 0) return `  z${z}   behind you`;
+    // Project the column's left and right edges (world space) to normalized coordinates
+    edgeL.copy(c.position).addScaledVector(camRight, -COLUMN_RADIUS).project(cam);
+    edgeR.copy(c.position).addScaledVector(camRight, COLUMN_RADIUS).project(cam);
+    const px = Math.abs(edgeR.x - edgeL.x) * 0.5 * window.innerWidth; // NDC spans 2 units = full width
+    return `  z${z}   distance${depth.toFixed(1).padStart(6)}   width${px.toFixed(1).padStart(6)} px`;
+  });
+}
+
+function updateHud() {
+  const cam = usePerspective ? camera : orthoCamera;
+  cam.updateMatrixWorld(); // refreshes cam.matrixWorldInverse (the view matrix)
+  inCam.copy(LANDMARK).applyMatrix4(cam.matrixWorldInverse); // world -> camera
+
   const depth = -inCam.z; // the camera looks down -z, so "ahead" is negative z
   const halfH = usePerspective ? depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : ORTHO_SIZE;
   const halfW = halfH * camera.aspect;
@@ -198,6 +220,8 @@ function updateHud() {
     `  camera    x${n(inCam.x)} y${n(inCam.y)} z${n(inCam.z)}`,
     "            (x right, y up, -z ahead)",
     `  in view   ${visible ? "YES" : "NO"}`,
+    "COLUMN WIDTHS (right row)",
+    ...columnReport(cam),
   ].join("\n");
 }
 
