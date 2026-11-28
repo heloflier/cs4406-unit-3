@@ -1,2 +1,9 @@
 html, body { margin: 0; height: 100%; overflow: hidden; }
+
 #app canvas { display: block; cursor: grab; touch-action: none; }
+
+#hud {
+  position: fixed; top: 10px; left: 10px; margin: 0; padding: 8px 10px;
+  background: rgba(0, 0, 0, 0.6); color: #fff; font: 12px/1.4 monospace;
+  border-radius: 4px; pointer-events: none;
+}
