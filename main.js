@@ -123,7 +123,7 @@ camera.up.set(0, 1, 0); // "up" is world +y, so the horizon stays level (no roll
 // Second camera: same pose, different projection (a box instead of a pyramid)
 const ORTHO_SIZE = 20; // half the visible height, in world units
 const orthoCamera = new THREE.OrthographicCamera(
-  -ORTHO_SIZE * camera.aspect, ORTHO_SIZE * camera.aspect, ORTHO_SIZE, -ORTHO_SIZE, 0.1, 200
+  -ORTHO_SIZE * camera.aspect, ORTHO_SIZE * camera.aspect, ORTHO_SIZE, -ORTHO_SIZE, -100, 200
 );
 orthoCamera.up.set(0, 1, 0);
 const cameras = [camera, orthoCamera];
@@ -181,8 +181,10 @@ function updateHud() {
   const depth = -inCam.z; // the camera looks down -z, so "ahead" is negative z
   const halfH = usePerspective ? depth * Math.tan(THREE.MathUtils.degToRad(camera.fov / 2)) : ORTHO_SIZE;
   const halfW = halfH * camera.aspect;
+  const nearLimit = usePerspective ? camera.near : orthoCamera.near;
+  const farLimit  = usePerspective ? camera.far  : orthoCamera.far;
   const visible =
-    depth > camera.near && depth < camera.far &&
+    depth > nearLimit && depth < farLimit &&
     Math.abs(inCam.x) <= halfW && Math.abs(inCam.y) <= halfH;
 
   hud.textContent = [
