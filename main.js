@@ -182,6 +182,20 @@ const depthMaterial = new THREE.ShaderMaterial({
 const skyBackground = scene.background;
 const depthBackground = new THREE.Color(0x000000); // black = infinitely far
 
+// Depth test: the depth buffer decides which surface is in front, pixel by pixel. T switches it off.
+let depthTestOn = true;
+const meshes = [];
+const materialSet = new Set([depthMaterial]); // every material, so we can flip them all at once
+scene.traverse((o) => {
+  if (o.isMesh) {
+    meshes.push(o);
+    materialSet.add(o.material);
+  }
+});
+function setDepthTest(on) {
+  for (const m of materialSet) m.depthTest = on;
+}
+
 const dir = new THREE.Vector3();    // the viewing direction, rebuilt every frame
 const target = new THREE.Vector3(); // the point we aim at: position + direction
 
@@ -195,6 +209,7 @@ window.addEventListener("keydown", (e) => {
   if (e.repeat) return;
   if (e.code === "KeyP") usePerspective = !usePerspective;
   if (e.code === "KeyV") depthView = !depthView;
+  if (e.code === "KeyT") depthTestOn = !depthTestOn;
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
@@ -306,6 +321,7 @@ function updateHud() {
     `  lens       ${usePerspective ? `FOV ${camera.fov.toFixed(0)}°` : `zoom ${orthoCamera.zoom.toFixed(2)}x`} (Z/X)`,
     `  clip planes near ${cam.near.toFixed(1)}  far ${cam.far.toFixed(0)}${usePerspective ? " (1/2, 3/4)" : ""}`,
     `  view       ${depthView ? "depth (white near, black far)" : "colors"} (V)`,
+    `  depth test ${depthTestOn ? "ON" : "OFF (far objects drawn last)"} (T)`,
     `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
@@ -357,7 +373,13 @@ function animate(now) {
   }
   scene.background = depthView ? depthBackground : skyBackground;
   scene.overrideMaterial = depthView ? depthMaterial : null;
+
+  // With the depth test off, the draw order decides who ends up on top, so draw far objects last
+  setDepthTest(depthTestOn);
+  for (const m of meshes) m.renderOrder = depthTestOn ? 0 : m.position.distanceTo(camera.position);
   renderer.render(scene, cam);
+  setDepthTest(true); // the minimap always uses the depth test
+
   scene.overrideMaterial = null; // the minimap always draws in normal colors
   scene.background = skyBackground;
   trisDrawn = renderer.info.render.triangles; // frustum culling has already skipped what is out of view
