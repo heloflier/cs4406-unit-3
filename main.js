@@ -160,7 +160,7 @@ function update(dt) {
   state.x = THREE.MathUtils.clamp(state.x, -100, 100);
   state.z = THREE.MathUtils.clamp(state.z, -100, 100);
 
-    // Lens: X widens / zooms out, Z narrows / zooms in (held keys, per second)
+  // Lens: X widens / zooms out, Z narrows / zooms in (held keys, per second)
   const lens = (keys.has("KeyX") ? 1 : 0) - (keys.has("KeyZ") ? 1 : 0);
   if (lens !== 0) {
     if (usePerspective) {
@@ -170,6 +170,16 @@ function update(dt) {
       orthoCamera.zoom = THREE.MathUtils.clamp(orthoCamera.zoom * Math.exp(-lens * dt), 0.3, 4);
       orthoCamera.updateProjectionMatrix();
     }
+  }
+
+  // Clipping planes (perspective camera): 1/2 move the near plane, 3/4 move the far plane
+  const dNear = (keys.has("Digit2") ? 1 : 0) - (keys.has("Digit1") ? 1 : 0);
+  const dFar  = (keys.has("Digit4") ? 1 : 0) - (keys.has("Digit3") ? 1 : 0);
+  if (usePerspective && (dNear !== 0 || dFar !== 0)) {
+    camera.near = THREE.MathUtils.clamp(camera.near * Math.exp(dNear * 1.5 * dt), 0.1, 60);
+    camera.far  = THREE.MathUtils.clamp(camera.far  * Math.exp(dFar  * 1.0 * dt), 20, 400);
+    camera.far  = Math.max(camera.far, camera.near + 1); // far must stay beyond near
+    camera.updateProjectionMatrix();
   }
 
   const cp = Math.cos(state.pitch);
@@ -226,6 +236,7 @@ function updateHud() {
     `  projection ${usePerspective ? "perspective" : "orthographic"} (P)`,
     `  lens       ${usePerspective ? `FOV ${camera.fov.toFixed(0)}°` : `zoom ${orthoCamera.zoom.toFixed(2)}x`} (Z/X)`,
     `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
+    `  clip planes near ${cam.near.toFixed(1)}  far ${cam.far.toFixed(0)}${usePerspective ? " (1/2, 3/4)" : ""}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
     "CLOCK FACE (landmark)",
@@ -245,7 +256,6 @@ function updateHud() {
 function animate(now) {
   const dt = (now - last) / 1000; // seconds since last frame
   last = now;
-  update(dt);
   update(dt);
   updateHud();
   renderer.render(scene, usePerspective ? camera : orthoCamera);  requestAnimationFrame(animate);
