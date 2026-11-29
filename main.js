@@ -11,6 +11,7 @@ const palette = {
   pad: 0x4a4f57,
   pole: 0xe8833a,
   windsock: 0xf26b21,
+  padMark: 0xffffff
 };
 // ----------------------------------------------------------------------------
 // 1. Renderer: draws the scene into a <canvas> inside #app
@@ -78,8 +79,23 @@ const pad = new THREE.Mesh(
   new THREE.CircleGeometry(6, 48).rotateX(-Math.PI / 2), // a disc lying flat
   new THREE.MeshLambertMaterial({ color: palette.pad })
 );
-pad.position.set(0, 0.05, 8); // lifted a hair so it doesn't fight with the ground
+const PAD_Y = 0.05;
+pad.position.set(0, PAD_Y, 8); // lifted a hair so it doesn't fight with the ground
 scene.add(pad);
+// The "H" painted on the pad: three flat rectangles in EXACTLY the same plane as the pad.
+// Two surfaces at the same depth is a tie the depth buffer cannot settle (z-fighting).
+const markMat = new THREE.MeshLambertMaterial({ color: palette.padMark });
+const markings = [
+  [0.8, 5.0, -1.6, 8], // left bar:  width, length, x, z
+  [0.8, 5.0,  1.6, 8], // right bar
+  [3.2, 0.8,  0.0, 8], // crossbar
+].map(([w, l, x, z]) => {
+  const bar = new THREE.Mesh(new THREE.PlaneGeometry(w, l).rotateX(-Math.PI / 2), markMat);
+  bar.position.set(x, PAD_Y, z);
+  scene.add(bar);
+  return bar;
+});
+let liftMarkings = false; // press F to lift the H 0.05 above the pad
 
 const poleGeo = new THREE.CylinderGeometry(0.25, 0.25, 3, 12);
 const poleMat = new THREE.MeshLambertMaterial({ color: palette.pole });
@@ -210,6 +226,7 @@ window.addEventListener("keydown", (e) => {
   if (e.code === "KeyP") usePerspective = !usePerspective;
   if (e.code === "KeyV") depthView = !depthView;
   if (e.code === "KeyT") depthTestOn = !depthTestOn;
+  if (e.code === "KeyF") liftMarkings = !liftMarkings;
 });
 window.addEventListener("keyup", (e) => keys.delete(e.code));
 
@@ -322,6 +339,7 @@ function updateHud() {
     `  clip planes near ${cam.near.toFixed(1)}  far ${cam.far.toFixed(0)}${usePerspective ? " (1/2, 3/4)" : ""}`,
     `  view       ${depthView ? "depth (white near, black far)" : "colors"} (V)`,
     `  depth test ${depthTestOn ? "ON" : "OFF (far objects drawn last)"} (T)`,
+    `  H marking  ${liftMarkings ? "lifted 0.05 above pad" : "same plane as pad"} (F)`,
     `  position  x${n(state.x)} y${n(state.y)} z${n(state.z)}`,
     `  yaw ${wrapDeg(state.yaw).toFixed(0)}°   pitch ${THREE.MathUtils.radToDeg(state.pitch).toFixed(0)}°`,
     `  looking   (${dir.x.toFixed(2)}, ${dir.y.toFixed(2)}, ${dir.z.toFixed(2)})`,
@@ -347,7 +365,7 @@ function updateHud() {
     "COLUMN WIDTHS (right row)",
     ...columnReport(cam),
     "RENDER LOAD (main view)",
-    `  triangles ${trisDrawn} drawn of ${trisTotal}`,
+    `  triangles ${trisDrawn} drawn of ${trisTotal}`
   ].join("\n");
 }
 
@@ -373,6 +391,7 @@ function animate(now) {
   }
   scene.background = depthView ? depthBackground : skyBackground;
   scene.overrideMaterial = depthView ? depthMaterial : null;
+  for (const b of markings) b.position.y = liftMarkings ? PAD_Y + 0.05 : PAD_Y;
 
   // With the depth test off, the draw order decides who ends up on top, so draw far objects last
   setDepthTest(depthTestOn);
