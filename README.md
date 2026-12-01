@@ -11,3 +11,5 @@ Open `index.html` through a local server (for example `python -m http.server`) a
 - **W A S D**: move. **Drag**: look. **Z / X**: lens (FOV or zoom).
 - **1–4**: near and far plane controls.
 - **P**: perspective or orthographic. **V**: depth view. **T**: depth test on or off. **F**: lift the H marking.
+
+Screenshots of each step are in [/screenshots](screenshots).
